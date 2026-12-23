@@ -47,3 +47,32 @@ test('千舆服务拒绝残缺响应，不把错误当作零车程',async()=>{
   const fake=async()=>({ok:true,json:async()=>({code:0,data:{}})})
   await assert.rejects(direction('fixture','a','b',fake),/车程/)
 })
+
+test('刚好到达算准时，提前一分钟截止只改变迟到判定', () => {
+  const order = parseOrder('采石矶，14:42 前到，25分钟')
+  const onTime = compareOrder(order, sample).variants
+  const exact = onTime.find(plan => plan.urgent.arrival === order.due)
+  assert.ok(exact)
+  assert.equal(exact.urgent.late, 0)
+  assert.ok(!exact.late.includes(exact.urgent))
+
+  const tighter = compareOrder({ ...order, due: order.due - 1 }, sample).variants[exact.index]
+  assert.equal(tighter.urgent.late, 1)
+  assert.equal(tighter.totalLate, exact.totalLate + 1)
+  assert.equal(tighter.end, exact.end)
+})
+
+test('路段查询失败后重试，只重新请求失败和未查询的路段', async () => {
+  const calls = []
+  const get = createRouter('fixture', async (_key, from, to) => {
+    calls.push([from, to])
+    if (calls.length === 2) throw new Error('路段查询超时')
+    return { minutes: 3, meters: 1250 }
+  })
+  await assert.rejects(get('library'), /路段查询超时/)
+  const matrix = await get('library')
+  const expected = legs('library').map(([from, to]) => from + ':' + to)
+  assert.deepEqual(Object.keys(matrix).sort(), expected.sort())
+  assert.equal(calls.length, expected.length + 1)
+  assert.deepEqual(calls[1], calls[2])
+})
