@@ -48,18 +48,24 @@ test('千舆服务拒绝残缺响应，不把错误当作零车程',async()=>{
   await assert.rejects(direction('fixture','a','b',fake),/车程/)
 })
 
-test('刚好到达算准时，提前一分钟截止只改变迟到判定', () => {
+test('急单时限提前一分钟，推荐改道；保留原路线只迟到一分钟', () => {
   const order = parseOrder('采石矶，14:42 前到，25分钟')
-  const onTime = compareOrder(order, sample).variants
-  const exact = onTime.find(plan => plan.urgent.arrival === order.due)
-  assert.ok(exact)
+  const exact = compareOrder(order, sample).best
+  assert.equal(exact.urgent.arrival, order.due)
   assert.equal(exact.urgent.late, 0)
   assert.ok(!exact.late.includes(exact.urgent))
+  assert.equal(exact.totalLate, 3)
 
-  const tighter = compareOrder({ ...order, due: order.due - 1 }, sample).variants[exact.index]
-  assert.equal(tighter.urgent.late, 1)
-  assert.equal(tighter.totalLate, exact.totalLate + 1)
-  assert.equal(tighter.end, exact.end)
+  const { best, variants } = compareOrder({ ...order, due: order.due - 1 }, sample)
+  const unchanged = variants[exact.index]
+  assert.equal(unchanged.urgent.late, 1)
+  assert.equal(unchanged.totalLate, 4)
+  assert.equal(unchanged.end, exact.end)
+
+  // 当前规则优先保证急单准时，即使这会增加其他站点的迟到时间。
+  assert.equal(clock(best.urgent.arrival), '14:25')
+  assert.equal(best.urgent.late, 0)
+  assert.equal(best.totalLate, 124)
 })
 
 test('路段查询失败后重试，只重新请求失败和未查询的路段', async () => {
